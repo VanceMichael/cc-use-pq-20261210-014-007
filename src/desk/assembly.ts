@@ -28,8 +28,8 @@ export interface Assembly {
   rejected: Rejection[];
 }
 
-function readIdList(raw: unknown, layer: Layer) {
-  if (!Array.isArray(raw) || !raw.length || raw.length > 128
+function readIdList(raw: unknown, layer: Layer, allowEmpty = false) {
+  if (!Array.isArray(raw) || (!allowEmpty && !raw.length) || raw.length > 128
       || raw.some(n => !Number.isInteger(n) || n < 1 || n > 65535) || new Set(raw).size !== raw.length) {
     throw new RangeError('展台指定部件无效：' + layer);
   }
@@ -46,12 +46,26 @@ export function readBoard(raw: Board): Board {
   return {edition,width,height,required:layers};
 }
 
+/** 区域子工作台允许某些层为空，代表该层在授权区域内没有需求或处于待补件。 */
+export function readScopedBoard(raw: Board): Board {
+  const {edition, width, height, required} = raw;
+  if (!Number.isInteger(edition) || edition < 1 || edition > 65535
+      || [width,height].some(n => !Number.isInteger(n) || n < 1 || n > 2048) || !required) {
+    throw new RangeError('展台版号或范围无效');
+  }
+  const layers = Object.fromEntries(LAYERS.map(layer => [layer, readIdList(required[layer], layer, true)])) as Board['required'];
+  if (LAYERS.every(layer => layers[layer].length === 0)) {
+    throw new RangeError('区域子工作台至少需要一个需求部件');
+  }
+  return {edition,width,height,required:layers};
+}
+
 export function overlaps(a: Piece, b: Piece) {
   return a.x < b.x+b.width && b.x < a.x+a.width && a.y < b.y+b.height && b.y < a.y+a.height;
 }
 
-export function assemblyPlan(intake: Intake, rawBoard: Board): Assembly {
-  const board = readBoard(rawBoard);
+export function assemblyPlan(intake: Intake, rawBoard: Board, scoped = false): Assembly {
+  const board = scoped ? readScopedBoard(rawBoard) : readBoard(rawBoard);
   if (intake.edition !== board.edition) {
     throw new RangeError('到件核验与展台版号不一致');
   }

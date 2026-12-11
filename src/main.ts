@@ -1,6 +1,7 @@
 import { pathToFileURL } from 'node:url';
 import { issueReceipt, reopenReceipt, review } from './archive/kit-receipt.js';
 import { exportShow,openShow } from './archive/show-copy.js';
+import { sendArea,receiveArea } from './archive/area-handoff.js';
 import { openLot,packLot,MAX_LOT } from './archive/delivery-lot.js';
 import { collectVisible,inspectEditionChange } from './desk/edition-review.js';
 import { reworkList } from './desk/diagnostics.js';
@@ -29,6 +30,8 @@ const USAGE = [
   'reinspect RECEIPT NOTES',
   'send-show INPUT_LIST OUTPUT',
   'receive-show FILE [STATION]',
+  'send-area BOARD ARRIVALS PARTICIPANT ACTIONS NOTES REGION OUTPUT',
+  'receive-area FILE [EXPECTED_EDITION]',
   'review-change BEFORE_RECEIPT AFTER_RECEIPT CHECKPOINTS',
   'coverage RECEIPT REGIONS',
 ];
@@ -130,6 +133,36 @@ export async function dispatch(name: string | undefined, args: string[]) {
       throw new RangeError('展台交接读取需提供文件和可选接收点');
     }
     return openShow(await readLocal(args[0]!,3*1024*1024),args[1]);
+  }
+  if (name==='send-area') {
+    count(args,7);
+    const board = await readJSON(args[0]!);
+    const input = await access(args[1]!);
+    const participant = args[2]!;
+    const actions = await readJSON(args[3]!);
+    const notes = await readJSON(args[4]!);
+    const regionFile = await readJSON(args[5]!);
+    const raw = sendArea({
+      board,
+      arrivals: input,
+      participant,
+      actions,
+      notes,
+      region: regionFile.region ?? regionFile,
+      station: regionFile.station,
+    });
+    await installResult(args[6]!,raw);
+    return {bytes:raw.length};
+  }
+  if (name==='receive-area') {
+    if (args.length<1 || args.length>2) {
+      throw new RangeError('区域交接读取需提供文件和可选期望版号');
+    }
+    const expected = args[1]===undefined ? undefined : Number(args[1]);
+    if (expected!==undefined && (!Number.isInteger(expected) || expected<1 || expected>65535)) {
+      throw new RangeError('期望版号无效');
+    }
+    return receiveArea(await readLocal(args[0]!,1024*1024),expected);
   }
   if (name==='review-change') {
     count(args,3);
